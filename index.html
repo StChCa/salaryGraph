@@ -22,6 +22,7 @@
                 <div class="primary-action-group">
                     <a href="https://www.buymeacoffee.com/truewage" class="support-link" target="_blank" rel="noopener noreferrer">Support</a>
                     <button id="shareButton" type="button">Share</button>
+                    <button id="exportReportButton" type="button">Print report</button>
                     <button id="clearDataButton" class="danger-button" type="button">Clear My Data</button>
                 </div>
                 <button id="themeToggleButton" type="button" class="secondary-button theme-toggle" aria-label="Toggle dark mode">Dark mode</button>
@@ -108,6 +109,15 @@
                     <input id="hoursPerWeek" type="number" min="1" max="168" step="0.5" value="20">
                 </label>
 
+                <label>
+                    <span>Raise type</span>
+                    <select id="raiseType">
+                        <option value="merit">Merit / Annual Review</option>
+                        <option value="promotion">Promotion / Role Change</option>
+                        <option value="new_company">New Company / Job Switch</option>
+                    </select>
+                </label>
+
                 <div class="form-actions">
                     <button id="salarySubmitButton" type="submit">Add Salary</button>
                     <button id="cancelEditButton" type="button" class="secondary-button hidden">Cancel Edit</button>
@@ -180,6 +190,26 @@
             <p id="shareStatus" class="share-status hidden" aria-live="polite"></p>
         </div>
     </div>
+
+    <div id="reportModal" class="modal hidden" aria-modal="true" role="dialog" aria-labelledby="reportModalHeading">
+        <div class="modal-card report-modal-card">
+            <div class="modal-header">
+                <h2 id="reportModalHeading">Print your review report</h2>
+                <button id="closeReportModal" type="button" aria-label="Close report dialog">×</button>
+            </div>
+            <p class="report-intro">Create a polished, private summary of your pay history to bring to a compensation conversation.</p>
+            <div class="report-support-note">
+                <strong>TrueWage is free and private.</strong>
+                <span>If this report helps you negotiate your raise, consider supporting the site with a coffee.</span>
+            </div>
+            <div class="modal-actions">
+                <a class="support-link" href="https://www.buymeacoffee.com/truewage" target="_blank" rel="noopener noreferrer">Support TrueWage</a>
+                <button id="printReportButton" type="button">Print / Save as PDF</button>
+            </div>
+        </div>
+    </div>
+
+    <section id="printReport" class="print-report" aria-hidden="true"></section>
 
 </body>
 </html>

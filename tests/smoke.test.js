@@ -70,7 +70,7 @@ function testSanitizeSalaryData() {
 
 function testShareRoundTrip() {
   const original = [
-    { id: 'salary-1', startDate: '2024-06', amount: 12345.67, payType: 'salary' },
+    { id: 'salary-1', startDate: '2024-06', amount: 12345.67, payType: 'salary', raiseType: 'promotion' },
     { id: 'salary-2', startDate: '2025-01', amount: 9876.54, payType: 'hourly_part_time', hoursPerWeek: 25 },
   ];
 
@@ -79,6 +79,8 @@ function testShareRoundTrip() {
 
   assert.equal(decoded.length, 2);
   assert.equal(decoded[0].amount, 12345.67);
+  assert.equal(decoded[0].raiseType, 'promotion');
+  assert.equal(decoded[1].raiseType, 'merit');
   assert.equal(decoded[1].hoursPerWeek, 25);
 }
 

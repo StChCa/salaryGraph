@@ -1,6 +1,12 @@
 const MONTHS = [`Jan`, `Feb`, `Mar`, `Apr`, `May`, `Jun`, `Jul`, `Aug`, `Sep`, `Oct`, `Nov`, `Dec`];
 const STORAGE_KEY = 'salaryData-v1';
 const VALID_PAY_TYPES = new Set(['salary', 'hourly_full_time', 'hourly_part_time']);
+const VALID_RAISE_TYPES = new Set(['merit', 'promotion', 'new_company']);
+const RAISE_TYPE_LABELS = {
+    merit: 'Merit / Annual Review',
+    promotion: 'Promotion / Role Change',
+    new_company: 'New Company / Job Switch'
+};
 const DEFAULT_PAY_TYPE = 'salary';
 const MAX_HOURS_PER_WEEK = 168;
 
@@ -168,6 +174,7 @@ function bindAppEvents() {
         const amountField = document.getElementById('salaryAmount');
         const salaryType = getSelectedPayType();
         const hoursField = document.getElementById('hoursPerWeek');
+        const raiseType = document.getElementById('raiseType').value;
 
         if (!dateField.value || !amountField.value) {
             return;
@@ -179,6 +186,7 @@ function bindAppEvents() {
             amount: Number(amountField.value),
             payType: salaryType,
             hoursPerWeek: salaryType === 'hourly_part_time' ? Number(hoursField.value || 0) : null,
+            raiseType,
         };
 
         if (idField.value) {
@@ -244,6 +252,7 @@ function bindAppEvents() {
                     ? String(Number(entry.hoursPerWeek || 0).toFixed(1))
                     : '20';
             }
+            document.getElementById('raiseType').value = entry.raiseType;
             document.getElementById('salarySubmitButton').textContent = 'Update Salary';
             document.getElementById('cancelEditButton').classList.remove('hidden');
             form.classList.add('is-editing');
@@ -296,6 +305,8 @@ function bindAppEvents() {
             if (entry.payType !== 'hourly_part_time') {
                 entry.hoursPerWeek = null;
             }
+        } else if (field === 'raiseType') {
+            entry.raiseType = normalizeRaiseType(target.value);
         } else if (field === 'hoursPerWeek') {
             const nextHours = Math.min(MAX_HOURS_PER_WEEK, Math.max(1, Number(target.value || 0)));
             entry.hoursPerWeek = nextHours;
@@ -360,6 +371,13 @@ function bindAppEvents() {
     document.getElementById('shareButton').addEventListener('click', () => {
         document.getElementById('shareModal').classList.remove('hidden');
         updateShareUi();
+    });
+
+    document.getElementById('exportReportButton').addEventListener('click', openReportModal);
+    document.getElementById('closeReportModal').addEventListener('click', closeReportModal);
+    document.getElementById('printReportButton').addEventListener('click', () => {
+        closeReportModal();
+        window.setTimeout(() => window.print(), 0);
     });
 
     document.getElementById('closeShareModal').addEventListener('click', () => {
@@ -427,6 +445,7 @@ function resetSalaryForm() {
     }
     document.getElementById('salaryForm').reset();
     document.getElementById('salaryId').value = '';
+    document.getElementById('raiseType').value = 'merit';
     document.querySelector('input[name="salaryType"][value="salary"]').checked = true;
     document.getElementById('salarySubmitButton').textContent = 'Add Salary';
     document.getElementById('cancelEditButton').classList.add('hidden');
@@ -615,6 +634,10 @@ function normalizePayType(value) {
     return VALID_PAY_TYPES.has(value) ? value : DEFAULT_PAY_TYPE;
 }
 
+function normalizeRaiseType(value) {
+    return VALID_RAISE_TYPES.has(value) ? value : 'merit';
+}
+
 function normalizeAmountValue(value) {
     const amount = Number(value);
     if (!Number.isFinite(amount) || amount < 0) {
@@ -650,6 +673,7 @@ function normalizeSalaryEntry(entry, index) {
         amount,
         payType: normalizedPayType,
         hoursPerWeek: normalizedPayType === 'hourly_part_time' ? normalizeHoursValue(entry.hoursPerWeek) : null,
+        raiseType: normalizeRaiseType(entry.raiseType),
         includeInGraph: entry.includeInGraph !== false,
     };
 }
@@ -764,6 +788,11 @@ function renderSalaryList() {
                 <option value="salary" ${entry.payType === 'salary' ? 'selected' : ''}>Salary</option>
                 <option value="hourly_full_time" ${entry.payType === 'hourly_full_time' ? 'selected' : ''}>Hourly (Full Time)</option>
                 <option value="hourly_part_time" ${entry.payType === 'hourly_part_time' ? 'selected' : ''}>Hourly (Part Time)</option>
+            </select>
+            <select data-id="${entry.id}" data-field="raiseType" aria-label="Raise type" ${isSharedSnapshotMode ? 'disabled' : ''}>
+                <option value="merit" ${entry.raiseType === 'merit' ? 'selected' : ''}>Merit / Annual Review</option>
+                <option value="promotion" ${entry.raiseType === 'promotion' ? 'selected' : ''}>Promotion / Role Change</option>
+                <option value="new_company" ${entry.raiseType === 'new_company' ? 'selected' : ''}>New Company / Job Switch</option>
             </select>
             <input type="number" min="0" step="0.01" data-id="${entry.id}" data-field="amount" value="${Number(entry.amount).toFixed(2)}" aria-label="Salary amount" ${isSharedSnapshotMode ? 'disabled' : ''}>
             ${entry.payType === 'hourly_part_time' ? `<input type="number" min="1" step="0.5" data-id="${entry.id}" data-field="hoursPerWeek" value="${Number(entry.hoursPerWeek || 0).toFixed(1)}" aria-label="Hours per week" ${isSharedSnapshotMode ? 'disabled' : ''}>` : '<span class="muted-label">-</span>'}
@@ -936,6 +965,55 @@ function showShareStatus(message) {
     window.setTimeout(() => {
         status.classList.add('hidden');
     }, 2200);
+}
+
+function openReportModal() {
+    renderPrintReport();
+    document.getElementById('reportModal').classList.remove('hidden');
+}
+
+function closeReportModal() {
+    document.getElementById('reportModal').classList.add('hidden');
+}
+
+function renderPrintReport() {
+    const report = document.getElementById('printReport');
+    if (!report) {
+        return;
+    }
+
+    const includedData = getIncludedSalaryData(salaryData);
+    const firstEntry = includedData[0];
+    const currentEntry = includedData.at(-1);
+    const stats = calculateSalaryStats(includedData);
+    const currentAmount = currentEntry ? getAnnualizedAmount(currentEntry) : 0;
+    const inflationTarget = firstEntry
+        ? getAnnualizedAmount(firstEntry) * (1 + (Number(stats.cumulativeInflationPercent || 0) / 100))
+        : 0;
+
+    report.innerHTML = `
+        <header class="print-report-header">
+            <p class="section-kicker">TrueWage.co</p>
+            <h1>Real-Wage Performance Report</h1>
+            <p>Prepared for a compensation review - ${new Date().toLocaleDateString('en-US')}</p>
+        </header>
+        <section class="print-summary">
+            <div><span>Current stated pay</span><strong>${formatCurrency(currentAmount)}</strong></div>
+            <div><span>Inflation-adjusted baseline</span><strong>${formatCurrency(inflationTarget)}</strong></div>
+            <div><span>Real change since baseline</span><strong>${formatSignedPercent(stats.inflationAdjustedChangePercent || 0)}</strong></div>
+        </section>
+        <h2>Historical adjustment log</h2>
+        <table>
+            <thead><tr><th>Date</th><th>Annualized pay</th><th>Raise type</th><th>Change from prior</th></tr></thead>
+            <tbody>${includedData.map((entry, index) => {
+                const previous = includedData[index - 1];
+                const previousAmount = previous ? getAnnualizedAmount(previous) : 0;
+                const change = previousAmount ? ((getAnnualizedAmount(entry) / previousAmount) - 1) * 100 : null;
+                return `<tr><td>${entry.startDate}</td><td>${formatCurrency(getAnnualizedAmount(entry))}</td><td>${RAISE_TYPE_LABELS[entry.raiseType]}</td><td>${change === null ? 'Baseline' : formatSignedPercent(change)}</td></tr>`;
+            }).join('')}</tbody>
+        </table>
+        <footer><strong>Note for compensation review:</strong> This report compares stated pay with CPI-based purchasing power. Promotion and new-company changes are labeled separately from merit adjustments.</footer>
+    `;
 }
 
 function formatSignedPercent(value) {
