@@ -11,7 +11,7 @@ const DEFAULT_PAY_TYPE = 'salary';
 const MAX_HOURS_PER_WEEK = 168;
 
 let salaryData = [];
-let currentViewMode = 'dollar';
+let currentViewMode = 'target';
 let currentChart = null;
 let isSharedSnapshotMode = false;
 let pendingSharedData = [];
@@ -111,10 +111,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const urlParams = new URLSearchParams(window.location.search);
     const shareMode = urlParams.get('shareMode');
     const urlViewMode = urlParams.get('viewMode');
-    if (urlViewMode === 'normalized' || urlViewMode === 'dollar') {
-        currentViewMode = urlViewMode;
+    if (urlViewMode === 'real' || urlViewMode === 'normalized') {
+        currentViewMode = 'real';
+    } else if (urlViewMode === 'target' || urlViewMode === 'dollar') {
+        currentViewMode = 'target';
     } else if (shareMode === 'anonymized') {
-        currentViewMode = 'normalized';
+        currentViewMode = 'real';
     }
 
     const urlData = getUrlPayload();
@@ -333,9 +335,9 @@ function bindAppEvents() {
 
     document.querySelectorAll('.view-toggle button').forEach(button => {
         button.addEventListener('click', () => {
-            if (isAnonymizedShareLink() && button.dataset.view === 'dollar') {
-                showShareStatus('Anonymized share links stay in percentage view.');
-                currentViewMode = 'normalized';
+            if (isAnonymizedShareLink() && button.dataset.view === 'target') {
+                showShareStatus('Anonymized share links stay in real purchasing power view.');
+                currentViewMode = 'real';
                 renderViewButtons();
                 renderChart();
                 return;
@@ -946,7 +948,7 @@ async function copyShareLink(mode) {
     const payload = serializeData(salaryData, exactMode ? false : true);
     shareUrl.searchParams.set('salaryData', payload);
     shareUrl.searchParams.set('shareMode', exactMode ? 'exact' : 'anonymized');
-    shareUrl.searchParams.set('viewMode', exactMode ? 'dollar' : 'normalized');
+    shareUrl.searchParams.set('viewMode', exactMode ? 'target' : 'real');
 
     try {
         await navigator.clipboard.writeText(shareUrl.toString());
@@ -985,35 +987,202 @@ function renderPrintReport() {
     const includedData = getIncludedSalaryData(salaryData);
     const firstEntry = includedData[0];
     const currentEntry = includedData.at(-1);
-    const stats = calculateSalaryStats(includedData);
+    const periodStats = calculatePeriodCompensationStats(includedData);
+    const initialAmount = firstEntry ? getAnnualizedAmount(firstEntry) : 0;
     const currentAmount = currentEntry ? getAnnualizedAmount(currentEntry) : 0;
-    const inflationTarget = firstEntry
-        ? getAnnualizedAmount(firstEntry) * (1 + (Number(stats.cumulativeInflationPercent || 0) / 100))
-        : 0;
+    const periodStart = firstEntry ? formatReportMonth(firstEntry.startDate) : 'start';
+    const periodEnd = currentEntry ? formatReportMonth(currentEntry.startDate) : 'end';
 
     report.innerHTML = `
         <header class="print-report-header">
             <p class="section-kicker">TrueWage.co</p>
             <h1>Real-Wage Performance Report</h1>
-            <p>Prepared for a compensation review - ${new Date().toLocaleDateString('en-US')}</p>
+            <p class="print-report-period">From ${periodStart} to ${periodEnd}</p>
         </header>
-        <section class="print-summary">
-            <div><span>Current stated pay</span><strong>${formatCurrency(currentAmount)}</strong></div>
-            <div><span>Inflation-adjusted baseline</span><strong>${formatCurrency(inflationTarget)}</strong></div>
-            <div><span>Real change since baseline</span><strong>${formatSignedPercent(stats.inflationAdjustedChangePercent || 0)}</strong></div>
+        <section class="print-summary print-overview">
+            <div><span>Initial pay</span><strong class="numeric">${formatCurrency(initialAmount)}</strong></div>
+            <div><span>Current pay</span><strong class="numeric">${formatCurrency(currentAmount)}</strong></div>
+            <div><span>Pay growth after inflation</span><strong class="numeric">${formatSignedPercent(periodStats.inflationAdjustedChangePercent)}</strong></div>
         </section>
+        ${renderReportPayCharts(includedData)}
         <h2>Historical adjustment log</h2>
         <table>
-            <thead><tr><th>Date</th><th>Annualized pay</th><th>Raise type</th><th>Change from prior</th></tr></thead>
+            <thead><tr><th scope="col">Date</th><th scope="col" class="numeric">Annual pay</th><th scope="col">Raise type</th><th scope="col" class="numeric">Pay increase</th><th scope="col" class="numeric">Pay increase after inflation</th></tr></thead>
             <tbody>${includedData.map((entry, index) => {
                 const previous = includedData[index - 1];
                 const previousAmount = previous ? getAnnualizedAmount(previous) : 0;
                 const change = previousAmount ? ((getAnnualizedAmount(entry) / previousAmount) - 1) * 100 : null;
-                return `<tr><td>${entry.startDate}</td><td>${formatCurrency(getAnnualizedAmount(entry))}</td><td>${RAISE_TYPE_LABELS[entry.raiseType]}</td><td>${change === null ? 'Baseline' : formatSignedPercent(change)}</td></tr>`;
+                const cumulativeInflationAdjustedChange = index > 0
+                    ? getInflationAdjustedChangePercent(includedData[0], entry)
+                    : null;
+                return `<tr><td>${formatReportMonth(entry.startDate)}</td><td class="numeric">${formatCurrency(getAnnualizedAmount(entry))}</td><td>${RAISE_TYPE_LABELS[entry.raiseType]}</td><td class="numeric">${change === null ? 'Starting point' : formatSignedPercent(change)}</td><td class="numeric">${cumulativeInflationAdjustedChange === null ? 'Starting point' : formatSignedPercent(cumulativeInflationAdjustedChange)}</td></tr>`;
             }).join('')}</tbody>
         </table>
-        <footer><strong>Note for compensation review:</strong> This report compares stated pay with CPI-based purchasing power. Promotion and new-company changes are labeled separately from merit adjustments.</footer>
+        <h2>Change from ${periodStart} to ${periodEnd}</h2>
+        <section class="print-summary print-period-summary">
+            <div><span>Total compensation increase</span><strong class="numeric">${formatCurrency(periodStats.totalIncrease)} (${formatSignedPercent(periodStats.totalChangePercent)})</strong></div>
+            <div><span>Total pay increase after inflation</span><strong class="numeric">${formatCurrency(periodStats.inflationAdjustedIncrease)} (${formatSignedPercent(periodStats.inflationAdjustedChangePercent)})</strong></div>
+        </section>
+        <footer class="print-method-note">Inflation adjustments use the U.S. Bureau of Labor Statistics Consumer Price Index for All Urban Consumers (CPI-U), U.S. city average, All items (series CUUR0000SA0), using the monthly values included with this report.</footer>
     `;
+}
+
+function renderReportPayCharts(data) {
+    if (!data.length) {
+        return '';
+    }
+
+    return `${renderReportPayChart(data, 'target')}\n${renderReportPayChart(data, 'real-value')}`;
+}
+
+function renderReportPayChart(data, chartMode) {
+    const isRealValueChart = chartMode === 'real-value';
+
+    const width = 760;
+    const height = 210;
+    const plotLeft = 58;
+    const plotRight = 16;
+    const plotTop = 28;
+    const plotBottom = 34;
+    const plotWidth = width - plotLeft - plotRight;
+    const plotHeight = height - plotTop - plotBottom;
+    const startingAmount = getAnnualizedAmount(data[0]);
+    const startingCPI = getCPIForMonthValue(data[0].startDate);
+    const points = data.map((entry, index) => {
+        const amount = getAnnualizedAmount(entry);
+        const cpi = getCPIForMonthValue(entry.startDate);
+        const mustEarnAmount = getInflationRequiredSalaryAmount(startingAmount, startingCPI, cpi);
+        const realValueAmount = getSalaryInStartingDollars(amount, startingCPI, cpi);
+        const x = data.length === 1
+            ? plotLeft + (plotWidth / 2)
+            : plotLeft + (plotWidth * index / (data.length - 1));
+        return { entry, amount, mustEarnAmount, realValueAmount, x };
+    });
+    const pointValues = isRealValueChart
+        ? points.flatMap(point => [point.realValueAmount, startingAmount])
+        : points.flatMap(point => [point.amount, point.mustEarnAmount]);
+    const pointMax = Math.max(...pointValues, 1);
+    const pointMin = Math.min(...pointValues);
+    const axisPadding = Math.max((pointMax - pointMin) * 0.08, 1);
+    const maxValue = pointMax + axisPadding;
+    const minValue = pointMin - axisPadding;
+    const valueRange = Math.max(maxValue - minValue, 1);
+    const yForValue = value => plotTop + plotHeight - ((value - minValue) / valueRange * plotHeight);
+    const actualValues = isRealValueChart ? points.map(point => point.realValueAmount) : points.map(point => point.amount);
+    const comparisonValues = isRealValueChart ? points.map(() => startingAmount) : points.map(point => point.mustEarnAmount);
+    const actualPath = points.map((point, index) => `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${yForValue(actualValues[index]).toFixed(1)}`).join(' ');
+    const comparisonPath = points.map((point, index) => `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${yForValue(comparisonValues[index]).toFixed(1)}`).join(' ');
+    const lossAreaPaths = points.slice(1).map((point, index) => {
+        const previous = points[index];
+        if (comparisonValues[index + 1] <= actualValues[index + 1] && comparisonValues[index] <= actualValues[index]) {
+            return '';
+        }
+
+        return `M ${previous.x.toFixed(1)} ${yForValue(comparisonValues[index]).toFixed(1)} L ${point.x.toFixed(1)} ${yForValue(comparisonValues[index + 1]).toFixed(1)} L ${point.x.toFixed(1)} ${yForValue(actualValues[index + 1]).toFixed(1)} L ${previous.x.toFixed(1)} ${yForValue(actualValues[index]).toFixed(1)} Z`;
+    }).filter(Boolean).map(path => `<path d="${path}" class="report-chart-loss-area"/>`).join('');
+    const gridValues = [0, 0.5, 1].map(ratio => minValue + valueRange * ratio);
+    const gridLines = gridValues.map(value => {
+        const y = yForValue(value).toFixed(1);
+        return `<line x1="${plotLeft}" y1="${y}" x2="${width - plotRight}" y2="${y}" class="report-chart-grid"/><text x="${plotLeft - 8}" y="${Number(y) + 3}" text-anchor="end" class="report-chart-axis">${formatCompactCurrency(value)}</text>`;
+    }).join('');
+    const dots = points.map((point, index) => `<circle cx="${point.x.toFixed(1)}" cy="${yForValue(actualValues[index]).toFixed(1)}" r="3" class="report-chart-actual-dot"/><circle cx="${point.x.toFixed(1)}" cy="${yForValue(comparisonValues[index]).toFixed(1)}" r="3" class="report-chart-inflation-dot"/>`).join('');
+    const startLabel = formatReportMonth(data[0].startDate);
+    const endLabel = formatReportMonth(data.at(-1).startDate);
+
+    const chartTitle = isRealValueChart ? 'Real value of your salary' : 'Target vs. actual';
+    const actualLabel = isRealValueChart ? 'Your salary in starting dollars' : 'Actual salary';
+    const comparisonLabel = isRealValueChart ? 'Starting salary buying power' : 'Must earn to keep up';
+
+    return `<figure class="print-report-chart">
+        <figcaption><strong>${chartTitle}</strong><span><i class="report-chart-key actual"></i>${actualLabel} <i class="report-chart-key inflation"></i>${comparisonLabel}</span></figcaption>
+        <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${actualLabel} compared with ${comparisonLabel} from ${startLabel} to ${endLabel}">
+            ${gridLines}
+            ${lossAreaPaths}
+            <path d="${actualPath}" class="report-chart-actual-line"/>
+            <path d="${comparisonPath}" class="report-chart-inflation-line"/>
+            ${dots}
+            <text x="${plotLeft}" y="${height - 8}" class="report-chart-axis">${startLabel}</text>
+            <text x="${width - plotRight}" y="${height - 8}" text-anchor="end" class="report-chart-axis">${endLabel}</text>
+        </svg>
+    </figure>`;
+}
+
+function getInflationRequiredSalaryAmount(startingAmount, startingCPI, salaryCPI) {
+    if (!startingCPI || !salaryCPI) {
+        return startingAmount;
+    }
+
+    return startingAmount * (salaryCPI / startingCPI);
+}
+
+function getSalaryInStartingDollars(amount, startingCPI, salaryCPI) {
+    if (!startingCPI || !salaryCPI) {
+        return amount;
+    }
+
+    return amount * (startingCPI / salaryCPI);
+}
+
+function calculatePeriodCompensationStats(data) {
+    const safeData = getIncludedSalaryData(data || []);
+    if (!safeData.length) {
+        return {
+            totalIncrease: 0,
+            totalChangePercent: 0,
+            inflationAdjustedStartingAnnual: 0,
+            inflationAdjustedIncrease: 0,
+            inflationAdjustedChangePercent: 0,
+        };
+    }
+
+    const firstEntry = safeData[0];
+    const lastEntry = safeData.at(-1);
+    const startingAnnual = getAnnualizedAmount(firstEntry);
+    const endingAnnual = getAnnualizedAmount(lastEntry);
+    const startCPI = getCPIForMonthValue(firstEntry.startDate);
+    const endCPI = getCPIForMonthValue(lastEntry.startDate);
+    const inflationAdjustedStartingAnnual = startCPI && endCPI
+        ? startingAnnual * (endCPI / startCPI)
+        : startingAnnual;
+    const totalIncrease = endingAnnual - startingAnnual;
+    const inflationAdjustedIncrease = endingAnnual - inflationAdjustedStartingAnnual;
+
+    return {
+        totalIncrease,
+        totalChangePercent: startingAnnual ? (totalIncrease / startingAnnual) * 100 : 0,
+        inflationAdjustedStartingAnnual,
+        inflationAdjustedIncrease,
+        inflationAdjustedChangePercent: inflationAdjustedStartingAnnual
+            ? (inflationAdjustedIncrease / inflationAdjustedStartingAnnual) * 100
+            : 0,
+    };
+}
+
+function getInflationAdjustedChangePercent(previousEntry, entry) {
+    const previousAmount = getAnnualizedAmount(previousEntry);
+    const currentAmount = getAnnualizedAmount(entry);
+    const previousCPI = getCPIForMonthValue(previousEntry.startDate);
+    const currentCPI = getCPIForMonthValue(entry.startDate);
+
+    if (!previousAmount || !previousCPI || !currentCPI) {
+        return null;
+    }
+
+    const inflationAdjustedPreviousAmount = previousAmount * (currentCPI / previousCPI);
+    return ((currentAmount / inflationAdjustedPreviousAmount) - 1) * 100;
+}
+
+function formatReportMonth(dateString) {
+    const [year, month] = String(dateString || '').split('-').map(Number);
+    if (!year || !month) {
+        return dateString || '';
+    }
+
+    return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-US', {
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+    });
 }
 
 function formatSignedPercent(value) {
@@ -1059,62 +1228,22 @@ function displayCombinedSalaryGraph(salaries, viewMode = currentViewMode) {
     }
 
     const sortedSalaries = sortSalaryData(activeSalaries);
-    let noInflationSalary = [];
-    let inflationAdjustedSalary = [];
-    let rangeLabels = [];
-    let startingCPI;
-    const firstSalaryAmount = getAnnualizedAmount(sortedSalaries[0]) || 1;
+    const initialSalary = getAnnualizedAmount(sortedSalaries[0]);
+    const startingCPI = getCPIForMonthValue(sortedSalaries[0].startDate);
+    const dateLabels = sortedSalaries.map(entry => formatReportMonth(entry.startDate));
+    const actualSalary = sortedSalaries.map(entry => getAnnualizedAmount(entry));
+    const cpiValues = sortedSalaries.map(entry => getCPIForMonthValue(entry.startDate));
+    const realPay = actualSalary.map((amount, index) => getSalaryInStartingDollars(amount, startingCPI, cpiValues[index]));
+    const requiredPay = actualSalary.map(() => initialSalary);
+    const inflationTarget = actualSalary.map((amount, index) => getInflationRequiredSalaryAmount(initialSalary, startingCPI, cpiValues[index]));
+    const isRealView = viewMode === 'real';
 
     const subtitle = document.getElementById('salaryGraphSubtitle');
     if (subtitle) {
-        subtitle.textContent = 'Actual pay vs. inflation over time.';
+        subtitle.textContent = isRealView
+            ? 'Real purchasing power in starting-year dollars.'
+            : 'Actual salary compared with what you needed to earn to keep up with inflation.';
     }
-
-    const firstSalaryMonth = sortedSalaries[0]?.startDate;
-    const firstSalaryMonthLabel = firstSalaryMonth
-        ? new Date(`${firstSalaryMonth}-01T00:00:00`).toLocaleDateString('en-US', {
-            month: 'long',
-            year: 'numeric'
-        })
-        : 'first salary';
-
-    const currentMonth = getCurrentMonthString();
-    const currentMonthParts = currentMonth.split('-');
-    const currentYear = Number(currentMonthParts[0]);
-    const currentMonthIndex = Number(currentMonthParts[1]) - 1;
-
-    sortedSalaries.forEach((salary, index) => {
-        const startDate = salary.startDate;
-        const startYear = startDate.split('-')[0];
-        const startMonth = MONTHS[Number(startDate.split('-')[1]) - 1];
-        const endDate = sortedSalaries[index + 1] ? sortedSalaries[index + 1].startDate : currentMonth;
-        const endYear = endDate.split('-')[0];
-        const endMonth = MONTHS[Number(endDate.split('-')[1]) - 1];
-        const startSalary = getAnnualizedAmount(salary);
-
-        if (startingCPI === undefined) {
-            startingCPI = cpiForYearMonth(startYear, startMonth);
-        }
-
-        const noInflationRange = getFixedCPIArray(startYear, startMonth, endYear, endMonth);
-        const rawNoInflationValues = getEffectiveSalaryValues(startSalary, noInflationRange);
-        noInflationSalary = noInflationSalary.concat(
-            viewMode === 'normalized'
-                ? rawNoInflationValues.map(value => ((value / firstSalaryAmount) * 100) - 100)
-                : rawNoInflationValues
-        );
-
-        const inflationRange = getCPIForRange(startYear, startMonth, endYear, endMonth);
-        const adjustedBase = inflationAdjust(startSalary, startingCPI, cpiForYearMonth(startYear, startMonth));
-        const rawInflationValues = getEffectiveSalaryValues(adjustedBase, inflationRange);
-        inflationAdjustedSalary = inflationAdjustedSalary.concat(
-            viewMode === 'normalized'
-                ? rawInflationValues.map(value => ((value / firstSalaryAmount) * 100) - 100)
-                : rawInflationValues
-        );
-
-        rangeLabels = rangeLabels.concat(getLabelsForRange(startYear, startMonth, endYear, endMonth));
-    });
 
     const ctx = document.getElementById('salaryGraph').getContext('2d');
 
@@ -1125,23 +1254,43 @@ function displayCombinedSalaryGraph(salaries, viewMode = currentViewMode) {
     currentChart = new Chart(ctx, {
         type: 'line',
         data: {
-            labels: rangeLabels,
-            datasets: [{
-                label: 'Actual salary',
-                data: noInflationSalary,
-                borderColor: 'rgba(75, 192, 192, 1)',
+            labels: dateLabels,
+            datasets: isRealView ? [{
+                label: 'Starting Purchasing Power Baseline',
+                data: requiredPay,
+                borderColor: '#94a3b8',
+                borderDash: [5, 5],
                 borderWidth: 2,
-                pointRadius: 3,
-                pointHoverRadius: 5,
-                pointBackgroundColor: 'rgba(75, 192, 192, 1)'
+                pointRadius: 0,
+                fill: false
             }, {
-                label: `Inflation adjusted (${firstSalaryMonthLabel} dollars)`,
-                data: inflationAdjustedSalary,
-                borderColor: 'rgba(255, 99, 132, 1)',
+                label: 'Real Pay (In Starting Base Dollars)',
+                data: realPay,
+                borderColor: '#2563eb',
+                backgroundColor: 'rgba(37, 99, 235, 0.1)',
                 borderWidth: 2,
                 pointRadius: 3,
                 pointHoverRadius: 5,
-                pointBackgroundColor: 'rgba(255, 99, 132, 1)'
+                pointBackgroundColor: '#2563eb',
+                fill: true
+            }] : [{
+                label: 'Actual Salary',
+                data: actualSalary,
+                borderColor: '#2563eb',
+                backgroundColor: 'rgba(37, 99, 235, 0.1)',
+                borderWidth: 2,
+                pointRadius: 3,
+                pointHoverRadius: 5,
+                pointBackgroundColor: '#2563eb',
+                fill: true
+            }, {
+                label: 'Must Earn to Keep Up',
+                data: inflationTarget,
+                borderColor: '#94a3b8',
+                borderDash: [5, 5],
+                borderWidth: 2,
+                pointRadius: 0,
+                fill: false
             }]
         },
         options: {
@@ -1166,9 +1315,6 @@ function displayCombinedSalaryGraph(salaries, viewMode = currentViewMode) {
                     callbacks: {
                         label: (context) => {
                             const value = Number(context.parsed.y);
-                            if (viewMode === 'normalized') {
-                                return `${context.dataset.label}: ${formatSignedPercent(value)}`;
-                            }
                             return `${context.dataset.label}: $${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
                         }
                     }
@@ -1195,17 +1341,12 @@ function displayCombinedSalaryGraph(salaries, viewMode = currentViewMode) {
                             size: window.innerWidth < 560 ? 10 : 11
                         },
                         callback: (value) => {
-                            if (viewMode === 'normalized') {
-                                return formatSignedPercent(value);
-                            }
                             return formatCompactCurrency(value);
                         }
                     },
                     title: {
                         display: false,
-                        text: viewMode === 'normalized'
-                            ? `Percent change vs ${firstSalaryMonthLabel}`
-                            : 'Dollars',
+                        text: isRealView ? 'Starting-year dollars' : 'Annual dollars',
                         padding: { top: 0, bottom: 8 }
                     }
                 }

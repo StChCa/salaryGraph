@@ -55,7 +55,7 @@ body[data-theme="dark"] {
 }
 
 body {
-    font-family: Arial, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     margin: 0;
     padding: 24px 16px 48px;
     background: var(--bg);
@@ -782,7 +782,8 @@ canvas {
 
 @media print {
     @page {
-        margin: 0.65in;
+        size: letter;
+        margin: 15mm;
     }
 
     body {
@@ -799,18 +800,21 @@ canvas {
         display: block;
         max-width: none;
         color: #111827;
-        font-family: Georgia, 'Times New Roman', serif;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        font-size: 10pt;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
     }
 
     .print-report-header {
         border-bottom: 3px solid #2563eb;
-        padding-bottom: 16px;
-        margin-bottom: 22px;
+        padding-bottom: 10px;
+        margin-bottom: 14px;
     }
 
     .print-report-header h1 {
-        margin: 6px 0;
-        font-size: 26pt;
+        margin: 4px 0;
+        font-size: 22pt;
     }
 
     .print-report-header p:last-child {
@@ -818,16 +822,117 @@ canvas {
         color: #4b5563;
     }
 
+    .print-report-period {
+        font-size: 10pt;
+    }
+
     .print-summary {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    .print-overview {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .print-report-chart {
+        margin: 14px 0 12px;
+        border: 1px solid #cbd5e1;
+        padding: 9px 10px 5px;
+        page-break-inside: avoid;
+    }
+
+    .print-report-chart figcaption {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
         gap: 12px;
-        margin-bottom: 28px;
+        color: #4b5563;
+        font-size: 8.5pt;
+    }
+
+    .print-report-chart figcaption strong {
+        color: #111827;
+        font-size: 10pt;
+    }
+
+    .print-report-chart figcaption span {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+    }
+
+    .report-chart-key {
+        display: inline-block;
+        width: 16px;
+        height: 3px;
+        margin-left: 7px;
+        vertical-align: middle;
+        background: #4bc0c0;
+    }
+
+    .report-chart-key.inflation {
+        background: #ff6384;
+    }
+
+    .print-report-chart svg {
+        display: block;
+        width: 100%;
+        height: 150px;
+        margin-top: 2px;
+    }
+
+    .report-chart-grid {
+        stroke: #e2e8f0;
+        stroke-width: 1;
+    }
+
+    .report-chart-axis {
+        fill: #64748b;
+        font-size: 11px;
+    }
+
+    .report-chart-actual-line,
+    .report-chart-inflation-line {
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 2.5;
+    }
+
+    .report-chart-actual-line {
+        stroke: #4bc0c0;
+        stroke-dasharray: none;
+    }
+
+    .report-chart-inflation-line {
+        stroke: #ff6384;
+        stroke-dasharray: none;
+    }
+
+    .report-chart-actual-dot {
+        fill: #4bc0c0;
+        stroke: #fff;
+        stroke-width: 1.5;
+    }
+
+    .report-chart-inflation-dot {
+        fill: #ff6384;
+        stroke: #fff;
+        stroke-width: 1.5;
+    }
+
+    .report-chart-loss-area {
+        fill: rgba(255, 99, 132, 0.12);
+        stroke: none;
     }
 
     .print-summary div {
         border: 1px solid #cbd5e1;
-        padding: 12px;
+        padding: 9px 10px;
     }
 
     .print-summary span,
@@ -841,27 +946,35 @@ canvas {
     }
 
     .print-summary strong {
-        margin-top: 8px;
-        font-size: 15pt;
+        margin-top: 4px;
+        font-size: 13pt;
     }
 
     .print-report h2 {
         font-size: 14pt;
-        margin: 0 0 10px;
+        margin: 10px 0 0;
     }
 
     .print-report table {
         width: 100%;
         border-collapse: collapse;
-        font-family: Arial, sans-serif;
         font-size: 9pt;
+        margin-top: 10px;
+        page-break-inside: avoid;
     }
 
     .print-report th,
     .print-report td {
         border-bottom: 1px solid #cbd5e1;
-        padding: 9px 7px;
+        padding: 8px 10px;
         text-align: left;
+        vertical-align: top;
+    }
+
+    .print-report th.numeric,
+    .print-report td.numeric,
+    .print-summary .numeric {
+        text-align: right;
     }
 
     .print-report th {
@@ -869,12 +982,26 @@ canvas {
         color: #1e3a8a;
     }
 
-    .print-report footer {
-        margin-top: 28px;
-        padding-top: 12px;
+    .print-period-summary {
+        grid-template-columns: repeat(2, 1fr);
+        margin-top: 10px;
+        margin-bottom: 0;
+    }
+
+    .print-method-note {
+        margin-top: 12px;
+        padding-top: 8px;
         border-top: 1px solid #cbd5e1;
         color: #4b5563;
-        font: 9pt/1.5 Arial, sans-serif;
+        font: 8pt/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+
+    .print-report-header,
+    .print-summary,
+    .print-report h2,
+    .print-period-summary,
+    .print-method-note {
+        page-break-inside: avoid;
     }
 }
 

@@ -147,6 +147,28 @@ function testSalaryStats() {
   assert.equal(Math.round(singleSalaryStats.inflationAdjustedAnnualizedGrowthPercent * 10) / 10, -15.3);
 }
 
+function testPeriodCompensationStats() {
+  const stats = context.calculatePeriodCompensationStats([
+    { startDate: '2020-01', amount: 50000, payType: 'salary' },
+    { startDate: '2023-01', amount: 70000, payType: 'salary' },
+  ]);
+
+  assert.equal(stats.totalIncrease, 20000);
+  assert.equal(Math.round(stats.totalChangePercent * 10) / 10, 40);
+  assert.equal(stats.inflationAdjustedStartingAnnual, 62300);
+  assert.equal(stats.inflationAdjustedIncrease, 7700);
+  assert.equal(Math.round(stats.inflationAdjustedChangePercent * 10) / 10, 12.4);
+  assert.equal(Math.round(context.getInflationAdjustedChangePercent(
+    { startDate: '2020-01', amount: 50000, payType: 'salary' },
+    { startDate: '2023-01', amount: 70000, payType: 'salary' }
+  ) * 10) / 10, 12.4);
+}
+
+function testFormatReportMonth() {
+  assert.equal(context.formatReportMonth('2020-01'), 'Jan 2020');
+  assert.equal(context.formatReportMonth('bad-date'), 'bad-date');
+}
+
 function testCPIGraphStopsAtAvailableCurrentMonth() {
   const labels = context.getAllCPILabels();
   const values = context.getAllCPI();
@@ -180,6 +202,8 @@ try {
   testIncludedSalaryDataFiltersDisabledEntries();
   testSupportAmountNormalization();
   testSalaryStats();
+  testPeriodCompensationStats();
+  testFormatReportMonth();
   testCPIGraphStopsAtAvailableCurrentMonth();
   testClearConfirmationGuard();
   console.log('smoke checks passed');
